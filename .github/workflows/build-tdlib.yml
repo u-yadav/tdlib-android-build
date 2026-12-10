@@ -1,0 +1,75 @@
+
+name: Build TDLib Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git cmake ninja-build gperf \
+            php-cli perl python3 \
+            openjdk-17-jdk \
+            unzip zip wget curl \
+            build-essential
+
+      - name: Clone TDLib
+        run: |
+          git clone --depth 1 --branch master \
+            https://github.com/tdlib/td.git td
+
+      - name: Patch Android SDK script
+        working-directory: td/example/android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("fetch-sdk.sh")
+          s = p.read_text()
+
+          old1 = 'yes | $SDKMANAGER --licenses >/dev/null || exit 1'
+          new1 = 'yes | $SDKMANAGER --licenses >/dev/null || true'
+
+          old2 = '$SDKMANAGER --install "ndk;$ANDROID_NDK_VERSION" "cmake;3.22.1" "build-tools;34.0.0" "platforms;android-34" > /dev/null || exit 1'
+          new2 = '$SDKMANAGER --install "ndk;$ANDROID_NDK_VERSION" "cmake;3.22.1" "build-tools;34.0.0" "platforms;android-34" || exit 1'
+
+          if old1 not in s or old2 not in s:
+              raise SystemExit("Expected commands not found in fetch-sdk.sh")
+
+          s = s.replace(old1, new1, 1)
+          s = s.replace(old2, new2, 1)
+          p.write_text(s)
+          PY
+
+      - name: Fetch Android SDK
+        working-directory: td/example/android
+        run: |
+          chmod +x *.sh
+          ./fetch-sdk.sh
+
+      - name: Build OpenSSL
+        working-directory: td/example/android
+        run: ./build-openssl.sh
+
+      - name: Build TDLib Java
+        working-directory: td/example/android
+        run: |
+          ./build-tdlib.sh "" "" "" "" "Java" "24" "arm64-v8a"
+
+      - name: Upload compiled files
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdlib-android-arm64
+          path: td/example/android/tdlib/
+          if-no-files-found: error
+          retention-days: 7
