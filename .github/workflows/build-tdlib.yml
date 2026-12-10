@@ -28,6 +28,32 @@ jobs:
           git clone --depth 1 --branch master \
             https://github.com/tdlib/td.git td
 
+
+      - name: Fix SDK license pipe
+        working-directory: td/example/android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("fetch-sdk.sh")
+          s = p.read_text()
+
+          old = 'yes | $SDKMANAGER --licenses >/dev/null || exit 1'
+          new = '''set +o pipefail
+          if yes | $SDKMANAGER --licenses >/dev/null; then
+            :
+          else
+            exit $?
+          fi
+          set -o pipefail'''
+
+          if old not in s:
+              raise SystemExit("Expected SDK license command not found")
+
+          p.write_text(s.replace(old, new, 1))
+          PY
+
+
       - name: Fetch Android SDK
         working-directory: td/example/android
         run: |
